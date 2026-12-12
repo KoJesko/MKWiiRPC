@@ -1,11 +1,10 @@
 import { spawn } from "child_process";
-import fs from "fs";
-import path from "path";
 import { fileURLToPath } from "url";
 import readline from "readline";
-import { RETRO_REWIND_ROOT } from "./config.js";
 import { cupSignature, pulsarTrackName } from "./pulsarTracks.js";
 import { startLinuxReader } from "./readGameLinux.js";
+import { costumeAt, costumeOverride, startCostumeWatcher } from "./costumes.js";
+import { retroRewindCostumeName } from "./costumeNames.js";
 
 const SCRIPT = fileURLToPath(new URL("./readGame.ps1", import.meta.url));
 // Retro Rewind reuses the game's 50cc and 100cc slots for 500cc and 200cc
@@ -28,34 +27,6 @@ const CHARACTER_CODES = [
   "mr", "bpc", "wl", "kp", "bds", "ka", "bmr", "lg", "ko", "dk", "ys", "wr",
   "blg", "kk", "nk", "ds", "pc", "ca", "dd", "kt", "jr", "bk", "fk", "rs"
 ];
-// the mod has no costume names: copied from its included character list, in the same order as the xx-N files
-// kept by hand, so this can go stale if Retro Rewind reorders costumes
-const VARIANT_NAMES = {
-  bmr: ["Baby Wario", "Baby Mario (Koala)", "Coin Coffer", "Shy Guy", "Paper Mario", "Cheep Cheep"],
-  blg: ["Baby Waluigi", "E. Gadd", "Spike", "Fuzzy", "Virus Trio"],
-  bpc: ["Baby Peach (Cherub)", "Pikachu", "Lemmy", "Kirby"],
-  bds: ["Baby Daisy (Touring)", "Rocky Wrench", "Connie", "Talking Flower", "Baby Daisy (Raincoat)"],
-  ko: ["Toad (Captain)", "Toad (Builder)", "Swoop", "Toadsworth", "Tuxie", "Toad (Pit Crew)"],
-  kk: ["Toadette (Summer)", "Toadette (Soft Server)", "Blooper", "Para-Biddybud"],
-  nk: ["Koopa Paratroopa", "Lakitu", "Koopa Troopa (Freerunning)", "Koopa Troopa (Sailor)", "Sidestepper"],
-  ka: ["Dry Bones (Dark)", "Dry Bones (Gold)", "Goomba", "Peepa"],
-  mr: ["Mario (Fire)", "Mario (Builder)", "Snowman", "Mario (SM64)", "Mario (SNES)", "Mario (Happi)"],
-  lg: ["Ice Luigi", "Luigi (Vacation)", "Monty Mole", "Sonic", "Don-chan"],
-  pc: ["Peach (Ice)", "Peach (Explorer)", "Peach (Halloween)", "Peach (Touring)", "Shantae"],
-  ds: ["Daisy (Black/Teal)", "Daisy (Farmer)", "Daisy (Swimwear)", "Ludwig", "Bill Board", "Daisy (Yukata)"],
-  ys: ["Yoshi (Black)", "Yoshi (Kangaroo)", "Piranha Plant", "Yoshi (Light-Blue)"],
-  ca: ["Birdo (White)", "Mega Man", "Dolphin", "Shadow"],
-  dd: ["Diddy Kong (All-Star)", "Dixie Kong", "The Chimp", "Iggy", "Fox McCloud"],
-  jr: ["Bowser Jr. (Pirate)", "Hammer Bro", "Kamek", "Bowser Jr. (Wonder)", "Nabbit", "Ant Trooper"],
-  wr: ["Wario (Cowboy)", "Wario (Hiker)", "King Bob-omb", "Wario (Metal)", "Morton", "Snooza Koopa"],
-  wl: ["Waluigi (Athletic)", "Waluigi (Vampire)", "Wiggler", "Waluigi (Mariachi)", "Captain Falcon"],
-  dk: ["DK (White)", "DK (Gladiator)", "Kritter", "Pokey", "King K. Rool", "Pianta"],
-  kp: ["Dark Bowser", "Bowser (Santa)", "Chargin Chuck", "Boom Boom", "Bowser (Fury)", "Meowser"],
-  kt: ["King Boo (LM)", "Gooper Blooper", "Goku", "King Boo (Aristocrat)"],
-  rs: ["Rosalina (Aurora)", "Rosalina (Touring)", "Pauline", "Rosalina (Crystal Blue)", "Honey Queen", "Rosalina (Pro Racer)"],
-  fk: ["Funky Kong", "Chain Chomp", "Funky Kong (Link)", "Funky Kong (Dripped Up)", "R.O.B", "Jaxi", "Donkey Kong Jr."],
-  bk: ["Dry Bowser (Dark)", "Lubba", "Petey Piranha", "Plessie"]
-};
 const VEHICLES = [
   "Standard Kart S", "Standard Kart M", "Standard Kart L", "Baby Booster", "Classic Dragster", "Offroader",
   "Mini Beast", "Wild Wing", "Flame Flyer", "Cheep Charger", "Super Blooper", "Piranha Prowler",
@@ -71,6 +42,8 @@ let latest = { running: false };
 let previousFrame = null;
 let stoppedSamples = 0;
 let topSpeed = 0;
+let raceStart = null;             // when the current race began, for matching its costume load
+let raceCostume = null;           // that race's costume once known: a number, 0 for the base look
 
 function onSample(sample) {
   // the race's frame counter stops while the game is paused
@@ -79,31 +52,25 @@ function onSample(sample) {
 
   // a lower frame count means a new race or a restart
   if (!sample.inRace || previousFrame === null || sample.frame < previousFrame) topSpeed = 0;
+  // a race starts when the game goes into one; a restart keeps the models, so the costume stays
+  if (!sample.inRace) { raceStart = null; raceCostume = null; }
+  else if (raceStart === null) raceStart = Date.now();
   if (sample.inRace && Number.isFinite(sample.speed)) topSpeed = Math.max(topSpeed, sample.speed);
 
   previousFrame = sample.inRace ? sample.frame : null;
   latest = sample;
 }
 
-// costume counts change between Retro Rewind releases, so they come from the installed files
-function variantCount(code) {
-  try {
-    return fs.readdirSync(path.join(RETRO_REWIND_ROOT, "Character", "Driver"))
-      .filter(file => new RegExp(`^${code}-\\d+\\.brres$`).test(file)).length;
-  } catch (_) {
-    return 0;
-  }
-}
-
+// Costume N is the files numbered N (Character/Driver/rs-1.brres); 0 is the base look.
+// Your own names in costumes.json come first, then Retro Rewind's, then a plain number.
 function characterLabel(sample) {
   const name = CHARACTERS[sample.character] || null;
   const code = CHARACTER_CODES[sample.character];
-  const variant = sample.characterVariant;
-  // a number outside the installed range isn't a costume
-  if (!name || !code || !(variant >= 1) || variant > variantCount(code)) return name;
-  // the first slot of every character is the normal look
-  if (variant === 1) return name;
-  return VARIANT_NAMES[code]?.[variant - 1] || `${name} Variant ${variant}`;
+  if (!name || !code || raceStart === null) return name;
+  if (raceCostume === null) raceCostume = costumeAt(code, sample.vehicle, raceStart);
+  const costume = raceCostume;
+  if (!(costume >= 1)) return name;
+  return costumeOverride(code, costume) || retroRewindCostumeName(sample.character, costume) || `${name} (costume ${costume})`;
 }
 
 function engineLabel(sample) {
@@ -130,7 +97,7 @@ function startReader(signature) {
 export function startLocalGame() {
   try {
     // Windows reads the game through PowerShell; Linux reads WiiCompiled's memfd directly
-    if (process.platform === "linux") startLinuxReader(cupSignature(), onSample);
+    if (process.platform === "linux") { startCostumeWatcher(); startLinuxReader(cupSignature(), onSample); }
     else startReader(cupSignature());
   } catch (e) {
     console.warn("Singleplayer status unavailable:", e && e.message ? e.message : e);

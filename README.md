@@ -10,6 +10,14 @@
 > ```
 >
 > Online rooms (rwfc.net) work the same as on Windows. Dolphin isn't supported for the singleplayer status, on Linux or Windows.
+>
+> **Costumes (Linux):** the status names the costume you race in, not only the character. Retro Rewind loads a racer's model from `Character/<model>-<code>-<costume>.szs` when a race starts (`la_bike-rs-7.szs` is Rosalina's costume 7 on the Flame Runner), and keeps the costume nowhere fixed in memory, so `src/watchCostumes.py` watches which of those files the game opens (inotify, read-only, no root; needs `python3`). The base look loads nothing from there. To name costume slots yourself, for instance character mods you installed over one, copy `costumes.example.json` to `costumes.json` and edit it; it's read again when it changes, and it's kept out of git:
+>
+> ```json
+> { "rs-1": "My Character", "mr-3": "Another One" }
+> ```
+>
+> Keys are `<code>-<costume>` as in the file names (`rs` Rosalina, `ca` Birdo, `fk` Funky Kong, ...). Slots without a name of yours show Retro Rewind's own name for them, read from its `Assets/ReplacedAssets.szs` (`message/CharaRR.bmg`), so new costumes are named as soon as Retro Rewind ships them; failing that, "Rosalina (costume 7)". Set `COSTUMES_FILE` to keep the file elsewhere.
 
 # Mario Kart Wii Rich Presence
 

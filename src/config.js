@@ -2,6 +2,8 @@ export const FRIEND_CODE = "0000-0000-0000";                    //your friend co
 export const BASE_URL = "https://rwfc.net";
 export const ROOM_STATUS_URL = `${BASE_URL}/api/roomstatus`;
 export const RETRO_REWIND_ROOT = process.env.RETRO_REWIND_ROOT || "C:/path/to/RetroRewind6";   //retro_rewind_root in WiiCompiled's Config.toml, used for track names (Linux: e.g. /mnt/Data/Dolphin-x64/User-Linux/Load/Riivolution/WheelWizard/RetroRewind6)
+// your own names for costume slots, e.g. { "rs-1": "My Character" } (see costumes.example.json); kept out of git
+export const COSTUMES_FILE = process.env.COSTUMES_FILE || new URL("../costumes.json", import.meta.url).pathname;
 export const DISCORD_CLIENT_ID = "1429941165310087178";
 //mostly ignore changing the ones without a comment, unless you really want to change something
 export const POLL_INTERVAL = 15 * 1000;
