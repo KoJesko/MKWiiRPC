@@ -23,6 +23,8 @@ export function startCostumeWatcher() {
   if (process.platform !== "linux" || !RETRO_REWIND_ROOT) return;
   const child = spawn("python3", ["-I", WATCHER, RETRO_REWIND_ROOT], { stdio: ["ignore", "pipe", "inherit"] });
   watching = true;
+  const stop = () => { try { child.kill(); } catch (_) {} };
+  process.once("exit", stop);
   readline.createInterface({ input: child.stdout }).on("line", (line) => {
     try {
       const load = JSON.parse(line);
@@ -32,6 +34,7 @@ export function startCostumeWatcher() {
   });
   child.on("error", (e) => { watching = false; console.warn("Costume watcher failed:", e.message); });
   child.on("exit", () => {
+    process.removeListener("exit", stop);
     watching = false;
     setTimeout(startCostumeWatcher, RESTART_DELAY);
   });

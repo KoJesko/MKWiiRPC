@@ -12,7 +12,7 @@ Read-only and needs no root: inotify only needs read access to the folder.
 usage: watchCostumes.py RETRO_REWIND_ROOT
 prints: {"model": "la_bike", "code": "rs", "variant": 7, "t": 1797110725.1}
 """
-import ctypes, json, os, re, struct, sys, time
+import ctypes, json, os, re, signal, struct, sys, time
 
 IN_OPEN = 0x20
 MODEL = re.compile(r"^([sml](?:df|[a-e])_(?:kart|bike))-([a-z]+)-(\d+)\.szs$")
@@ -21,6 +21,11 @@ MODEL = re.compile(r"^([sml](?:df|[a-e])_(?:kart|bike))-([a-z]+)-(\d+)\.szs$")
 def main():
     folder = os.path.join(sys.argv[1], "Character")
     libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    # end with the program that started us: the read below blocks, so a closed pipe
+    # alone would not be noticed until the game opened a file
+    libc.prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+    if os.getppid() == 1:
+        return
     fd = libc.inotify_init()
     if fd < 0 or libc.inotify_add_watch(fd, folder.encode(), IN_OPEN) < 0:
         sys.exit(f"cannot watch {folder}: {os.strerror(ctypes.get_errno())}")
