@@ -1,5 +1,3 @@
-import * as cheerio from "cheerio";
-
 // Normalise whitespace 
 export function normalizeText(s) {
   if (!s) return "";
@@ -11,19 +9,6 @@ export function safeParseInt(s) {
   if (!s) return 0;
   const n = parseInt(String(s).replace(/[^\d\-]/g, ""), 10);
   return Number.isFinite(n) ? n : 0;
-}
-
-// Convert a cheerio cell that may contain <br> into an array of names 
-export function splitNamesFromCell(cell) {
-  if (!cell || !cell.length) return [];
-  // clone to avoid mutating the main DOM
-  const cloned = cell.clone();
-  cloned.find("br").replaceWith("\n");
-  return cloned
-    .text()
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 /** Create a compact presence-friendly small text line.
